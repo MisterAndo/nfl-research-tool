@@ -17,31 +17,40 @@ app.add_middleware(
 espn = PYESPN()
 
 @app.get("/api/search_player")
-async def search_player(name: str, season: int = 2024):
+async def search_player(name: str):
     """
-    Searches for players matching a given name (case-insensitive).
+    Searches for players matching a given name using ESPN's internal player ID mapping.
     """
     try:
-        # get_player_ids returns a mapping of names to IDs
+        # Returns a dict: { "Patrick Mahomes": 3139477, ... }
         players = espn.get_player_ids()
         name_lower = name.lower()
 
         # Filter by name
-        results = [
-            {
-                "id": a.get("id"),
-                "name": a.get("displayName"),
-                "team": a.get("team", {}).get("displayName") if a.get("team") else None,
-                "position": a.get("position", {}).get("abbreviation") if a.get("position") else None,
-            }
-            for a in all_athletes
-            if name.lower() in a.get("displayName", "").lower()
+        matches = [
+            {"name": pname, "id": pid}
+            for pname, pid in players.items()
+            if name_lower in pname.lower()
         ]
 
-        if not results:
+        if not matches:
             raise HTTPException(status_code=404, detail=f"No players found matching '{name}'")
 
-        return {"results": results}
+        # Add basic info for the first few matches
+        enriched = []
+        for player in matches[:5]:
+            try:
+                info = espn.get_player_info(player["id"])
+                enriched.append({
+                    "id": player["id"],
+                    "name": player["name"],
+                    "team": info.get("team", {}).get("displayName") if info.get("team") else None,
+                    "position": info.get("position", {}).get("abbreviation") if info.get("position") else None,
+                })
+            except Exception:
+                enriched.append(player)
+
+        return {"results": enriched}
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
